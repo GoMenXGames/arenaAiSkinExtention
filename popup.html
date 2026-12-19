@@ -3,8 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <style>
+    * { box-sizing: border-box; }
     body {
-      width: 260px;
+      width: 276px;
       margin: 0;
       padding: 14px;
       background: #070a09;
@@ -15,9 +16,14 @@
     }
     .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .08em; margin-bottom: 4px; color: #c7d2c1; }
     .dot { width: 10px; height: 10px; border-radius: 50%; background: #94ad97; box-shadow: 0 0 8px #94ad97; animation: blink 2s infinite; }
+    .dot.off { background: #46594b; box-shadow: none; animation: none; }
     @keyframes blink { 50% { opacity: .4; } }
     .sub { color: #536456; font-size: 11px; margin-bottom: 12px; }
-    .row { display: flex; align-items: center; justify-content: space-between; border: 1px solid #3a4639; background: #101613; padding: 10px 12px; }
+    .row { display: flex; align-items: center; justify-content: space-between; border: 1px solid #3a4639; background: #101613; padding: 10px 12px; margin-bottom: 8px; }
+    .panel { border: 1px solid #3a4639; background: #101613; padding: 10px 12px; transition: opacity .15s ease; }
+    .panel.dim { opacity: .5; }
+    .panel-title { color: #a0b39e; font-size: 12px; margin-bottom: 8px; }
+    .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
     .state { color: #a0b39e; }
     button {
       font: inherit;
@@ -27,20 +33,38 @@
       padding: 6px 10px;
       cursor: pointer;
       letter-spacing: .04em;
+      transition: border-color .12s ease, color .12s ease, background-color .12s ease;
     }
     button:hover { border-color: #94ad97; color: #c5d5c2; }
-    .hint { color: #536456; font-size: 11px; margin-top: 10px; line-height: 1.5; }
-    kbd { background: #0e1411; border: 1px solid #3a4639; padding: 1px 5px; font-size: 10px; }
+    .seg button { font-size: 11px; padding: 6px 4px; text-align: center; }
+    .seg button.active {
+      border-color: #94ad97;
+      background: #1a241e;
+      color: #c7d2c1;
+    }
+    .hint { color: #536456; font-size: 11px; margin-top: 10px; line-height: 1.65; }
+    kbd { background: #0e1411; border: 1px solid #3a4639; padding: 1px 4px; font-size: 10px; }
   </style>
 </head>
 <body>
-  <div class="logo"><span class="dot"></span> ТЕРМИНАЛ :: SKIN</div>
-  <div class="sub">АРХИВ ЛИЧНЫХ РАЗГОВОРОВ · sкин для arena.ai · v0.1.1</div>
+  <div class="logo"><span class="dot" id="dot"></span> ТЕРМИНАЛ :: SKIN</div>
+  <div class="sub">АРХИВ ЛИЧНЫХ РАЗГОВОРОВ · скин для arena.ai · v0.2.0</div>
   <div class="row">
     <span class="state" id="state">скин: вкл</span>
     <button id="toggle">ВЫКЛЮЧИТЬ</button>
   </div>
-  <div class="hint">Горячая клавиша на странице: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></div>
+  <div class="panel" id="bulge-panel">
+    <div class="panel-title" id="bulge-label">пузатый экран: лёгкий</div>
+    <div class="seg" role="group" aria-label="Эффект пузатого экрана">
+      <button type="button" data-bulge="off">ВЫКЛ</button>
+      <button type="button" data-bulge="mild">ЛЁГКИЙ</button>
+      <button type="button" data-bulge="strong">СИЛЬНЫЙ</button>
+    </div>
+  </div>
+  <div class="hint">
+    Скин: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd><br>
+    Пузатый экран: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>
+  </div>
   <script src="popup.js"></script>
 </body>
 </html>
