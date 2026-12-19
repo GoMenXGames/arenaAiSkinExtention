@@ -1,7 +1,8 @@
 /* ============================================================
    Терминал-скин для arena.ai
    Палитра и эффекты — из твоего терминала (arenaSandbox/style.css):
-   зелёный фосфор, Courier New, скан-линии, свечение текста.
+   зелёный фосфор, Courier New, скан-линии, свечение текста,
+   плюс эффект пузатого CRT-экрана (выкл / лёгкий / сильный).
    Все правила скоупятся под html.atskin-on (popup / Alt+Shift+S).
    ============================================================ */
 
@@ -26,6 +27,10 @@ html.atskin-on body {
   background-attachment: fixed !important;
   color: var(--t-ink) !important;
   text-shadow: 0 0 6px rgba(181, 228, 174, .25);
+}
+
+html.atskin-on[data-atskin-bulge="strong"] body {
+  text-shadow: 0 0 7px rgba(181, 228, 174, .32);
 }
 
 /* --- Моноширинный шрифт (иконки-шрифты щадим) --- */
@@ -140,42 +145,112 @@ html.atskin-on ::-webkit-scrollbar-thumb:hover { background: var(--t-green); }
 html.atskin-on { scrollbar-color: #45584a transparent; scrollbar-width: thin; }
 
 /* ============================================================
-   Промпт-строка: content.js помечает контейнер ввода (≤180px)
-   классом .atskin-host — рисуем "[ты@терминал]#" слева.
+   Промпт-строка: content.js вычисляет точные координаты самого
+   поля ввода относительно его контейнера (.atskin-host), поэтому
+   "[ты@терминал]#" всегда сидит СТРОГО внутри поля и не налезает
+   на соседние иконки/кнопки (скрепку, Submit и т.п.).
+   position: relative ставим только если у host было static.
    ============================================================ */
-html.atskin-on .atskin-host {
+html.atskin-on .atskin-host-rel {
   position: relative !important;
 }
 html.atskin-on .atskin-host::before {
   content: "[ты@терминал]#";
   position: absolute;
-  left: 10px;
-  top: 50%;
-  transform: translateY(-50%);
+  left: var(--atskin-px, 10px);
+  top: var(--atskin-py, 50%);
+  transform: var(--atskin-pt, translateY(-50%));
   color: var(--t-green-soft);
-  font-size: 12px;
-  letter-spacing: .04em;
-  pointer-events: none;
-  z-index: 2;
-  white-space: nowrap;
+  font-family: "Courier New", "SF Mono", Menlo, Consolas, monospace !important;
+  font-size: 12px !important;
+  font-weight: 400 !important;
+  font-style: normal !important;
+  line-height: var(--atskin-plh, 1) !important;
+  letter-spacing: .04em !important;
+  text-transform: none !important;
+  text-shadow: 0 0 4px rgba(181, 228, 174, .22) !important;
+  pointer-events: none !important;
+  user-select: none !important;
+  z-index: var(--atskin-pz, 2);
+  white-space: nowrap !important;
 }
-html.atskin-on .atskin-input {
-  padding-left: 132px !important;
+html.atskin-on .atskin-prompted {
+  padding-left: var(--atskin-pl, 128px) !important;
+  box-sizing: border-box !important;
 }
 
 /* ============================================================
-   CRT-скан-линии: content.js создаёт #atskin-crt
-   (тот же рисунок, что .crt-overlay у терминала)
+   CRT-оверлей и эффект пузатого экрана (#atskin-crt).
+   - off:    плоские прямые скан-линии и лёгкая виньетка
+   - mild:   изогнутый CRT-контур, изогнутые скан-линии,
+             блик выпуклого стекла и сферическое затемнение
+   - strong: глубокая CRT-линза с усиленной кривизной,
+             тенью кинескопа, бликом и лёгкой кромкой RGB
+   Все слои имеют pointer-events: none — клики и текст
+   остаются абсолютно точными и чёткими.
    ============================================================ */
 #atskin-crt {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 2147483647;
-  opacity: .65;
+  overflow: hidden;
   background:
-    repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0, 0, 0, .27) 3px 4px),
+    repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0, 0, 0, .2) 3px 4px),
     linear-gradient(108deg, rgba(217, 255, 218, .03), transparent 28%, transparent 70%, rgba(166, 198, 173, .025)),
-    radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, .38) 100%);
+    radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, .34) 100%);
 }
 html:not(.atskin-on) #atskin-crt { display: none; }
+
+#atskin-crt-svg {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+#atskin-crt-glass {
+  display: none;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+/* Режимы пузатого экрана */
+html.atskin-on[data-atskin-bulge="mild"] #atskin-crt,
+html.atskin-on[data-atskin-bulge="strong"] #atskin-crt {
+  background: none;
+}
+
+html.atskin-on[data-atskin-bulge="mild"] #atskin-crt-svg,
+html.atskin-on[data-atskin-bulge="strong"] #atskin-crt-svg,
+html.atskin-on[data-atskin-bulge="mild"] #atskin-crt-glass,
+html.atskin-on[data-atskin-bulge="strong"] #atskin-crt-glass {
+  display: block;
+}
+
+html.atskin-on[data-atskin-bulge="mild"] #atskin-crt-glass {
+  background:
+    /* Верхний левый блик на выпуклом стекле */
+    radial-gradient(ellipse 64% 44% at 24% 12%, rgba(215, 255, 222, .055) 0%, rgba(176, 222, 186, .018) 46%, transparent 72%),
+    /* Мягкий отражённый фосфорный отсвет справа снизу */
+    radial-gradient(ellipse 52% 38% at 84% 90%, rgba(148, 173, 151, .032) 0%, transparent 64%),
+    /* Диагональный лёгкий отблиск */
+    linear-gradient(122deg, rgba(220, 255, 224, .025) 0%, transparent 22%, transparent 78%, rgba(140, 185, 150, .02) 100%),
+    /* Сферическая виньетка кинескопа (центр полностью прозрачный) */
+    radial-gradient(ellipse 76% 74% at 50% 50%, transparent 56%, rgba(0, 0, 0, .18) 78%, rgba(0, 0, 0, .52) 100%);
+}
+
+html.atskin-on[data-atskin-bulge="strong"] #atskin-crt-glass {
+  background:
+    /* Выраженный блик выпуклого стекла */
+    radial-gradient(ellipse 66% 48% at 23% 11%, rgba(220, 255, 228, .085) 0%, rgba(176, 224, 186, .03) 44%, transparent 72%),
+    /* Нижний правый отсвет стекла */
+    radial-gradient(ellipse 56% 42% at 84% 90%, rgba(148, 184, 158, .048) 0%, transparent 66%),
+    /* Диагональная полоса отражения лампы */
+    linear-gradient(118deg, rgba(228, 255, 232, .038) 0%, transparent 26%, transparent 74%, rgba(142, 194, 156, .03) 100%),
+    /* Глубокая сферическая виньетка старого ЭЛТ-монитора */
+    radial-gradient(ellipse 72% 70% at 50% 50%, transparent 48%, rgba(0, 0, 0, .28) 74%, rgba(0, 0, 0, .72) 100%);
+}
