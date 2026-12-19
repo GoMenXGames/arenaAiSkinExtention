@@ -1,0 +1,181 @@
+/* ============================================================
+   Терминал-скин для arena.ai
+   Палитра и эффекты — из твоего терминала (arenaSandbox/style.css):
+   зелёный фосфор, Courier New, скан-линии, свечение текста.
+   Все правила скоупятся под html.atskin-on (popup / Alt+Shift+S).
+   ============================================================ */
+
+html.atskin-on {
+  color-scheme: dark;
+  --t-bg: #070a09;
+  --t-panel: #101613;
+  --t-ink: #aeb8a7;
+  --t-bright: #c7d2c1;
+  --t-dim: #536456;
+  --t-line: #3a4639;
+  --t-line2: #46594b;
+  --t-green: #94ad97;
+  --t-green-soft: #a0b39e;
+  --t-btn: #829685;
+  --t-btn-hover: #c5d5c2;
+}
+
+/* --- Фон и базовый текст (radial-фон терминала + свечение) --- */
+html.atskin-on body {
+  background: radial-gradient(ellipse at 49% 44%, #171e1a 0%, #101613 56%, #060908 100%) !important;
+  background-attachment: fixed !important;
+  color: var(--t-ink) !important;
+  text-shadow: 0 0 6px rgba(181, 228, 174, .25);
+}
+
+/* --- Моноширинный шрифт (иконки-шрифты щадим) --- */
+html.atskin-on *:not(i):not([class*="icon"]):not([class*="Icon"]):not([class*="fa-"]):not([class*="glyph"]):not([class*="logo"]) {
+  font-family: "Courier New", "SF Mono", Menlo, Consolas, monospace !important;
+}
+
+html.atskin-on h1, html.atskin-on h2, html.atskin-on h3 {
+  letter-spacing: .06em;
+}
+
+/* --- Скругления под нож (ловит и Tailwind rounded-*) --- */
+html.atskin-on [class*="rounded"],
+html.atskin-on button,
+html.atskin-on textarea,
+html.atskin-on input,
+html.atskin-on img,
+html.atskin-on video {
+  border-radius: 0 !important;
+}
+
+/* --- Кнопки: тёмные, без заливки, зелёное подсвечивание --- */
+html.atskin-on button,
+html.atskin-on [role="button"] {
+  background-color: rgba(14, 20, 17, .85) !important;
+  border: 1px solid var(--t-line) !important;
+  color: var(--t-btn) !important;
+  letter-spacing: .04em;
+  text-shadow: none !important;
+  transition: border-color .12s ease, color .12s ease;
+}
+html.atskin-on button:hover,
+html.atskin-on [role="button"]:hover {
+  border-color: var(--t-green) !important;
+  color: var(--t-btn-hover) !important;
+}
+html.atskin-on button:focus-visible {
+  outline: 1px solid var(--t-green) !important;
+  outline-offset: 4px;
+}
+
+/* --- Поля ввода --- */
+html.atskin-on textarea,
+html.atskin-on input[type="text"],
+html.atskin-on input[type="search"],
+html.atskin-on input:not([type]),
+html.atskin-on [contenteditable="true"] {
+  background: rgba(6, 9, 8, .65) !important;
+  color: var(--t-bright) !important;
+  border: 1px solid var(--t-line) !important;
+  caret-color: var(--t-green) !important;
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+html.atskin-on textarea:focus,
+html.atskin-on input:focus,
+html.atskin-on [contenteditable="true"]:focus {
+  border-color: var(--t-green) !important;
+  outline: none !important;
+}
+html.atskin-on textarea::placeholder,
+html.atskin-on input::placeholder {
+  color: #56675a !important;
+  opacity: 1 !important;
+}
+
+/* --- Ссылки --- */
+html.atskin-on a {
+  color: var(--t-green-soft) !important;
+  text-decoration-color: var(--t-line2) !important;
+}
+html.atskin-on a:hover {
+  color: var(--t-btn-hover) !important;
+}
+
+/* --- Шапка --- */
+html.atskin-on header {
+  background: rgba(7, 10, 9, .92) !important;
+  border-bottom: 1px solid var(--t-line) !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+}
+
+/* --- Секции/код/цитаты --- */
+html.atskin-on main,
+html.atskin-on article,
+html.atskin-on section {
+  border-color: var(--t-line) !important;
+}
+html.atskin-on hr { border-color: var(--t-line) !important; }
+html.atskin-on pre,
+html.atskin-on code {
+  background: rgba(6, 9, 8, .7) !important;
+  border: 1px solid var(--t-line) !important;
+}
+html.atskin-on blockquote {
+  border-left: 3px solid var(--t-line2) !important;
+  background: rgba(16, 22, 19, .6) !important;
+}
+
+/* --- Выделение --- */
+html.atskin-on ::selection {
+  background: #30382e;
+  color: var(--t-bright);
+}
+
+/* --- Скроллбары (как .screen у терминала) --- */
+html.atskin-on ::-webkit-scrollbar { width: 10px; height: 10px; }
+html.atskin-on ::-webkit-scrollbar-track { background: #0b0f0d; }
+html.atskin-on ::-webkit-scrollbar-thumb { background: #45584a; border: 2px solid #0b0f0d; }
+html.atskin-on ::-webkit-scrollbar-thumb:hover { background: var(--t-green); }
+html.atskin-on { scrollbar-color: #45584a transparent; scrollbar-width: thin; }
+
+/* ============================================================
+   Промпт-строка: content.js помечает контейнер ввода (≤180px)
+   классом .atskin-host — рисуем "[ты@терминал]#" слева.
+   ============================================================ */
+html.atskin-on .atskin-host {
+  position: relative !important;
+}
+html.atskin-on .atskin-host::before {
+  content: "[ты@терминал]#";
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--t-green-soft);
+  font-size: 12px;
+  letter-spacing: .04em;
+  pointer-events: none;
+  z-index: 2;
+  white-space: nowrap;
+}
+html.atskin-on .atskin-input {
+  padding-left: 132px !important;
+}
+
+/* ============================================================
+   CRT-скан-линии: content.js создаёт #atskin-crt
+   (тот же рисунок, что .crt-overlay у терминала)
+   ============================================================ */
+#atskin-crt {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2147483647;
+  opacity: .65;
+  background:
+    repeating-linear-gradient(to bottom, transparent 0 2px, rgba(0, 0, 0, .27) 3px 4px),
+    linear-gradient(108deg, rgba(217, 255, 218, .03), transparent 28%, transparent 70%, rgba(166, 198, 173, .025)),
+    radial-gradient(ellipse at center, transparent 62%, rgba(0, 0, 0, .38) 100%);
+}
+html:not(.atskin-on) #atskin-crt { display: none; }

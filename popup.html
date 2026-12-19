@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <style>
+    body {
+      width: 260px;
+      margin: 0;
+      padding: 14px;
+      background: #070a09;
+      color: #aeb8a7;
+      font-family: "Courier New", Menlo, monospace;
+      font-size: 13px;
+      text-shadow: 0 0 6px rgba(181, 228, 174, .25);
+    }
+    .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: .08em; margin-bottom: 4px; color: #c7d2c1; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: #94ad97; box-shadow: 0 0 8px #94ad97; animation: blink 2s infinite; }
+    @keyframes blink { 50% { opacity: .4; } }
+    .sub { color: #536456; font-size: 11px; margin-bottom: 12px; }
+    .row { display: flex; align-items: center; justify-content: space-between; border: 1px solid #3a4639; background: #101613; padding: 10px 12px; }
+    .state { color: #a0b39e; }
+    button {
+      font: inherit;
+      background: #0e1411;
+      color: #aeb8a7;
+      border: 1px solid #3a4639;
+      padding: 6px 10px;
+      cursor: pointer;
+      letter-spacing: .04em;
+    }
+    button:hover { border-color: #94ad97; color: #c5d5c2; }
+    .hint { color: #536456; font-size: 11px; margin-top: 10px; line-height: 1.5; }
+    kbd { background: #0e1411; border: 1px solid #3a4639; padding: 1px 5px; font-size: 10px; }
+  </style>
+</head>
+<body>
+  <div class="logo"><span class="dot"></span> ТЕРМИНАЛ :: SKIN</div>
+  <div class="sub">АРХИВ ЛИЧНЫХ РАЗГОВОРОВ · sкин для arena.ai · v0.1.1</div>
+  <div class="row">
+    <span class="state" id="state">скин: вкл</span>
+    <button id="toggle">ВЫКЛЮЧИТЬ</button>
+  </div>
+  <div class="hint">Горячая клавиша на странице: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd></div>
+  <script src="popup.js"></script>
+</body>
+</html>

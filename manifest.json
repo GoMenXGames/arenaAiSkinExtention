@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Терминал Skin — arena.ai",
+  "version": "0.1.1",
+  "description": "Ретро-терминальный скин для arena.ai в стиле твоего терминала: зелёный фосфор, Courier New, скан-линии, промпт [ты@терминал]# и замена существующих элементов интерфейса.",
+  "permissions": ["storage"],
+  "content_scripts": [
+    {
+      "matches": ["https://*.arena.ai/*"],
+      "css": ["content.css"],
+      "js": ["content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Терминал Skin"
+  }
+}
