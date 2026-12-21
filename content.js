@@ -33,7 +33,7 @@
   let cachedPromptWidth = 0;
   let fisheyeMapUrl = '';
   let fisheyeMapFailed = false;
-  let fisheyeGeom = { mode: 'obb', scale: 0, vw: 0, vh: 0 };
+  let fisheyeGeom = { x: 0, y: 0, scale: 0, vw: 0, vh: 0 };
 
   const trackedInputs = new Set();
   const inputToHost = new Map();
@@ -389,7 +389,7 @@
       document.documentElement.classList.remove(FISHEYE_READY_CLASS);
       const existing = document.getElementById(FISHEYE_SVG_ID);
       if (existing) existing.remove();
-      fisheyeGeom = { mode: 'obb', scale: 0, vw: 0, vh: 0 };
+      fisheyeGeom = { x: 0, y: 0, scale: 0, vw: 0, vh: 0 };
       return;
     }
 
@@ -410,19 +410,20 @@
       });
       const filter = svgEl('filter', {
         id: FISHEYE_FILTER_ID,
+        filterUnits: 'userSpaceOnUse',
+        primitiveUnits: 'userSpaceOnUse',
         x: '0',
         y: '0',
-        width: '100%',
-        height: '100%',
-        primitiveUnits: 'objectBoundingBox',
+        width: '100',
+        height: '100',
         'color-interpolation-filters': 'sRGB',
       });
       const feImg = svgEl('feImage', {
         id: FISHEYE_MAP_ID,
         x: '0',
         y: '0',
-        width: '1',
-        height: '1',
+        width: '100',
+        height: '100',
         preserveAspectRatio: 'none',
         result: 'map',
       });
@@ -444,11 +445,11 @@
       document.documentElement.appendChild(svg);
     }
 
-    updateFisheyeGeometry();
+    updateFisheyeGeometry(true);
     document.documentElement.classList.add(FISHEYE_READY_CLASS);
   }
 
-  function updateFisheyeGeometry() {
+  function updateFisheyeGeometry(force) {
     if (!enabled || fisheyeValue <= 0 || !document.body) return;
     const filter = document.getElementById(FISHEYE_FILTER_ID);
     const feImg = document.getElementById(FISHEYE_MAP_ID);
@@ -460,40 +461,41 @@
     const bodyRect = document.body.getBoundingClientRect();
     const normScale = (fisheyeValue / 100) * FISHEYE_MAX_SCALE;
 
-    // Если body помещается во вьюпорт (как чат-оболочка arena.ai / arenaSandbox),
-    // используем objectBoundingBox 1-в-1 с arenaSandbox. На длинных скролл-страницах
-    // переходим в userSpaceOnUse, чтобы линза оставалась по центру видимого экрана.
-    const isViewportBody = bodyRect.width > 0 && bodyRect.height > 0 && bodyRect.height <= vh * 1.15 && Math.abs(bodyRect.top) < 8;
-    if (isViewportBody) {
-      filter.setAttribute('filterUnits', 'objectBoundingBox');
-      filter.setAttribute('primitiveUnits', 'objectBoundingBox');
-      filter.setAttribute('x', '0');
-      filter.setAttribute('y', '0');
-      filter.setAttribute('width', '100%');
-      filter.setAttribute('height', '100%');
-      feImg.setAttribute('x', '0');
-      feImg.setAttribute('y', '0');
-      feImg.setAttribute('width', '1');
-      feImg.setAttribute('height', '1');
-      disp.setAttribute('scale', normScale.toFixed(4));
-      fisheyeGeom = { mode: 'obb', scale: normScale, vw, vh };
-    } else {
-      const localX = Math.round(-bodyRect.left);
-      const localY = Math.round(-bodyRect.top);
-      const pxScale = normScale * vh;
-      filter.setAttribute('filterUnits', 'userSpaceOnUse');
-      filter.setAttribute('primitiveUnits', 'userSpaceOnUse');
-      filter.setAttribute('x', String(localX));
-      filter.setAttribute('y', String(localY));
-      filter.setAttribute('width', String(vw));
-      filter.setAttribute('height', String(vh));
-      feImg.setAttribute('x', String(localX));
-      feImg.setAttribute('y', String(localY));
-      feImg.setAttribute('width', String(vw));
-      feImg.setAttribute('height', String(vh));
-      disp.setAttribute('scale', pxScale.toFixed(2));
-      fisheyeGeom = { mode: 'user', scale: pxScale, vw, vh };
+    // Всегда якорим фильтр и карту смещения строго к видимому viewport
+    // в координатах border-box body (userSpaceOnUse). Так центр линзы
+    // остаётся в центре экрана при любой высоте страницы и любой прокрутке,
+    // а кривизна остаётся сферической (без растягивания по ширине на 16:9).
+    const localX = Math.round(-bodyRect.left * 100) / 100;
+    const localY = Math.round(-bodyRect.top * 100) / 100;
+    const pxScale = Math.round(normScale * Math.min(vw, vh) * 100) / 100;
+
+    if (
+      !force &&
+      fisheyeGeom.x === localX &&
+      fisheyeGeom.y === localY &&
+      fisheyeGeom.vw === vw &&
+      fisheyeGeom.vh === vh &&
+      fisheyeGeom.scale === pxScale
+    ) {
+      return;
     }
+
+    const sx = String(localX);
+    const sy = String(localY);
+    const sw = String(vw);
+    const sh = String(vh);
+    filter.setAttribute('filterUnits', 'userSpaceOnUse');
+    filter.setAttribute('primitiveUnits', 'userSpaceOnUse');
+    filter.setAttribute('x', sx);
+    filter.setAttribute('y', sy);
+    filter.setAttribute('width', sw);
+    filter.setAttribute('height', sh);
+    feImg.setAttribute('x', sx);
+    feImg.setAttribute('y', sy);
+    feImg.setAttribute('width', sw);
+    feImg.setAttribute('height', sh);
+    disp.setAttribute('scale', pxScale.toFixed(2));
+    fisheyeGeom = { x: localX, y: localY, scale: pxScale, vw, vh };
   }
 
   // Пересчёт видимой точки указателя в неискажённые координаты DOM.
@@ -501,17 +503,6 @@
   function sourcePoint(clientX, clientY) {
     if (!document.body || fisheyeValue <= 0 || fisheyeGeom.scale <= 0) {
       return { clientX, clientY };
-    }
-    if (fisheyeGeom.mode === 'obb') {
-      const rect = document.body.getBoundingClientRect();
-      if (rect.width <= 0 || rect.height <= 0) return { clientX, clientY };
-      const nx = clamp(((clientX - rect.left) / rect.width - 0.5) * 2, -1, 1);
-      const ny = clamp(((clientY - rect.top) / rect.height - 0.5) * 2, -1, 1);
-      const radius = Math.min(1, Math.sqrt((nx * nx + ny * ny) / 2));
-      return {
-        clientX: clientX + fisheyeGeom.scale * rect.width * ((128 + nx * radius * 105) / 255 - 0.5),
-        clientY: clientY + fisheyeGeom.scale * rect.height * ((128 + ny * radius * 105) / 255 - 0.5),
-      };
     }
     const vw = fisheyeGeom.vw || Math.max(1, window.innerWidth);
     const vh = fisheyeGeom.vh || Math.max(1, window.innerHeight);
@@ -629,6 +620,7 @@
     const vh = document.documentElement.clientHeight || window.innerHeight;
     if (event.clientX < 0 || event.clientY < 0 || event.clientX >= vw || event.clientY >= vh) return;
 
+    updateFisheyeGeometry();
     const point = sourcePoint(event.clientX, event.clientY);
     if (Math.hypot(point.clientX - event.clientX, point.clientY - event.clientY) < 2) return;
 
@@ -927,6 +919,7 @@
     promptRaf = true;
     requestAnimationFrame(() => {
       promptRaf = false;
+      updateFisheyeGeometry();
       updateAllPrompts();
     });
   }
@@ -944,15 +937,9 @@
     });
   }
 
-  let scrollRaf = false;
-  function scheduleScroll() {
-    if (scrollRaf || !enabled || fisheyeValue <= 0 || fisheyeGeom.mode !== 'user') return;
-    scrollRaf = true;
-    requestAnimationFrame(() => {
-      scrollRaf = false;
-      if (!enabled || fisheyeValue <= 0) return;
-      updateFisheyeGeometry();
-    });
+  function handleScroll() {
+    if (!enabled || fisheyeValue <= 0) return;
+    updateFisheyeGeometry();
   }
 
   const resizeObserver = new ResizeObserver(() => {
@@ -975,6 +962,7 @@
           scanInputs(n);
         }
       }
+      updateFisheyeGeometry();
       updateAllPrompts();
     });
   }
@@ -988,7 +976,11 @@
   });
 
   window.addEventListener('resize', scheduleResize, { passive: true });
-  window.addEventListener('scroll', scheduleScroll, { passive: true });
+  window.addEventListener('scroll', handleScroll, { passive: true });
+  document.addEventListener('scroll', handleScroll, { passive: true, capture: true });
+  if (document.documentElement) {
+    resizeObserver.observe(document.documentElement);
+  }
   document.addEventListener('focusin', e => {
     if (!enabled) return;
     const t = e.target;
@@ -1043,6 +1035,7 @@
     if (fisheyeValue > 0) fisheyeLastNonZero = fisheyeValue;
     apply();
     if (document.body) {
+      resizeObserver.observe(document.body);
       observer.observe(document.body, { childList: true, subtree: true });
     }
   });
