@@ -23,7 +23,9 @@
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const XLINK_NS = 'http://www.w3.org/1999/xlink';
   const FISHEYE_DEFAULT = 40;
-  const FISHEYE_MAX_SCALE = 0.45;
+  const FISHEYE_MAX_BULGE = 0.38;
+  const FISHEYE_EDGE_K = 0.70;
+  const FISHEYE_NORM_MAX = 2 / (3 * Math.sqrt(3));
   const FISHEYE_MAP_SIZE = 512;
 
   let enabled = true;
@@ -32,8 +34,10 @@
   let fisheyeLastNonZero = FISHEYE_DEFAULT;
   let cachedPromptWidth = 0;
   let fisheyeMapUrl = '';
+  let fisheyeMapOrient = '';
+  let fisheyeMapRatio = 0;
   let fisheyeMapFailed = false;
-  let fisheyeGeom = { x: 0, y: 0, scale: 0, vw: 0, vh: 0 };
+  let fisheyeGeom = { x: 0, y: 0, scale: 0, vw: 0, vh: 0, bulge: 0 };
 
   const trackedInputs = new Set();
   const inputToHost = new Map();
@@ -348,9 +352,22 @@
     }
   }
 
-  // ---------- реальный radial fisheye (SVG feDisplacementMap из arenaSandbox) ----------
-  function getFisheyeMapUrl() {
-    if (fisheyeMapUrl) return fisheyeMapUrl;
+  // ---------- реальный radial fisheye (SVG feDisplacementMap без чёрных полос) ----------
+  // Используем edge-pinned выпуклую линзу:
+  //   u(nx, ny) = nx * (1 - c * (1 - nx^2) * (1 - k * ny^2))
+  //   v(nx, ny) = ny * (1 - c * (1 - ny^2) * (1 - k * nx^2))
+  // Центр экрана увеличивает и выгибает картинку наружу (fisheye), а все 4 края
+  // остаются точно на границах viewport (0 чёрных полос и 0 обрезанного текста).
+  // Соотношение сторон vw/vh кодируется в R/G-каналы, т.к. у feDisplacementMap один scale.
+  function getFisheyeMapUrl(vw, vh) {
+    const maxDim = Math.max(vw, vh) || 1;
+    const ax = vw / maxDim;
+    const ay = vh / maxDim;
+    const orient = vw >= vh ? 'h' : 'v';
+    const ratio = Math.min(vw, vh) / maxDim;
+    if (fisheyeMapUrl && fisheyeMapOrient === orient && Math.abs(ratio - fisheyeMapRatio) <= 0.01) {
+      return fisheyeMapUrl;
+    }
     if (fisheyeMapFailed) return '';
     try {
       const canvas = document.createElement('canvas');
@@ -365,22 +382,45 @@
       const denom = FISHEYE_MAP_SIZE - 1;
       for (let y = 0; y < FISHEYE_MAP_SIZE; y++) {
         const ny = (y / denom - 0.5) * 2;
+        const ny2 = ny * ny;
+        const fx = 1 - FISHEYE_EDGE_K * ny2;
+        const gyBase = ny * (1 - ny2);
         for (let x = 0; x < FISHEYE_MAP_SIZE; x++) {
           const nx = (x / denom - 0.5) * 2;
-          const radius = Math.min(1, Math.sqrt((nx * nx + ny * ny) / 2));
+          const nx2 = nx * nx;
+          const du = -(nx * (1 - nx2) * fx) / FISHEYE_NORM_MAX;
+          const dv = -(gyBase * (1 - FISHEYE_EDGE_K * nx2)) / FISHEYE_NORM_MAX;
+          let rVal = Math.round(127.5 + du * ax * 127);
+          let gVal = Math.round(127.5 + dv * ay * 127);
+          // Крайние пиксели прижимаем на ≤0.5px внутрь, чтобы не было выборки за краем
+          if (x === 0 && rVal < 128) rVal = 128;
+          if (x === denom && rVal > 127) rVal = 127;
+          if (y === 0 && gVal < 128) gVal = 128;
+          if (y === denom && gVal > 127) gVal = 127;
           const offset = (y * FISHEYE_MAP_SIZE + x) * 4;
-          data[offset] = 128 + nx * radius * 105;
-          data[offset + 1] = 128 + ny * radius * 105;
+          data[offset] = clamp(rVal, 0, 255);
+          data[offset + 1] = clamp(gVal, 0, 255);
           data[offset + 2] = 128;
           data[offset + 3] = 255;
         }
       }
       ctx.putImageData(img, 0, 0);
       fisheyeMapUrl = canvas.toDataURL();
+      fisheyeMapOrient = orient;
+      fisheyeMapRatio = ratio;
       return fisheyeMapUrl;
     } catch {
       fisheyeMapFailed = true;
       return '';
+    }
+  }
+
+  function applyFisheyeMapHref(feImg, mapUrl) {
+    if (!feImg || !mapUrl) return;
+    if (feImg.getAttribute('href') === mapUrl) return;
+    feImg.setAttribute('href', mapUrl);
+    if (feImg.setAttributeNS) {
+      feImg.setAttributeNS(XLINK_NS, 'href', mapUrl);
     }
   }
 
@@ -389,11 +429,13 @@
       document.documentElement.classList.remove(FISHEYE_READY_CLASS);
       const existing = document.getElementById(FISHEYE_SVG_ID);
       if (existing) existing.remove();
-      fisheyeGeom = { x: 0, y: 0, scale: 0, vw: 0, vh: 0 };
+      fisheyeGeom = { x: 0, y: 0, scale: 0, vw: 0, vh: 0, bulge: 0 };
       return;
     }
 
-    const mapUrl = getFisheyeMapUrl();
+    const vw = Math.max(100, Math.round(document.documentElement.clientWidth || window.innerWidth));
+    const vh = Math.max(100, Math.round(document.documentElement.clientHeight || window.innerHeight));
+    const mapUrl = getFisheyeMapUrl(vw, vh);
     if (!mapUrl) {
       document.documentElement.classList.remove(FISHEYE_READY_CLASS);
       return;
@@ -427,10 +469,7 @@
         preserveAspectRatio: 'none',
         result: 'map',
       });
-      feImg.setAttribute('href', mapUrl);
-      if (feImg.setAttributeNS) {
-        feImg.setAttributeNS(XLINK_NS, 'href', mapUrl);
-      }
+      applyFisheyeMapHref(feImg, mapUrl);
       const disp = svgEl('feDisplacementMap', {
         id: FISHEYE_DISP_ID,
         in: 'SourceGraphic',
@@ -458,16 +497,20 @@
 
     const vw = Math.max(100, Math.round(document.documentElement.clientWidth || window.innerWidth));
     const vh = Math.max(100, Math.round(document.documentElement.clientHeight || window.innerHeight));
+    const mapUrl = getFisheyeMapUrl(vw, vh);
+    if (mapUrl) applyFisheyeMapHref(feImg, mapUrl);
+
     const bodyRect = document.body.getBoundingClientRect();
-    const normScale = (fisheyeValue / 100) * FISHEYE_MAX_SCALE;
+    const bulge = (fisheyeValue / 100) * FISHEYE_MAX_BULGE;
+    const maxDim = Math.max(vw, vh);
 
     // Всегда якорим фильтр и карту смещения строго к видимому viewport
     // в координатах border-box body (userSpaceOnUse). Так центр линзы
     // остаётся в центре экрана при любой высоте страницы и любой прокрутке,
-    // а кривизна остаётся сферической (без растягивания по ширине на 16:9).
+    // а края экрана притянуты точно к границам viewport без чёрных полос.
     const localX = Math.round(-bodyRect.left * 100) / 100;
     const localY = Math.round(-bodyRect.top * 100) / 100;
-    const pxScale = Math.round(normScale * Math.min(vw, vh) * 100) / 100;
+    const pxScale = Math.round(bulge * FISHEYE_NORM_MAX * (maxDim / 2) * (255 / 127) * 100) / 100;
 
     if (
       !force &&
@@ -475,7 +518,8 @@
       fisheyeGeom.y === localY &&
       fisheyeGeom.vw === vw &&
       fisheyeGeom.vh === vh &&
-      fisheyeGeom.scale === pxScale
+      fisheyeGeom.scale === pxScale &&
+      fisheyeGeom.bulge === bulge
     ) {
       return;
     }
@@ -495,23 +539,25 @@
     feImg.setAttribute('width', sw);
     feImg.setAttribute('height', sh);
     disp.setAttribute('scale', pxScale.toFixed(2));
-    fisheyeGeom = { x: localX, y: localY, scale: pxScale, vw, vh };
+    fisheyeGeom = { x: localX, y: localY, scale: pxScale, vw, vh, bulge };
   }
 
   // Пересчёт видимой точки указателя в неискажённые координаты DOM.
-  // SVG-фильтр сдвигает только пиксели, поэтому без этого пересчёта клики у краёв промахиваются.
+  // SVG-фильтр сдвигает только пиксели, поэтому без этого пересчёта клики промахиваются.
   function sourcePoint(clientX, clientY) {
-    if (!document.body || fisheyeValue <= 0 || fisheyeGeom.scale <= 0) {
+    if (!document.body || fisheyeValue <= 0 || fisheyeGeom.bulge <= 0) {
       return { clientX, clientY };
     }
     const vw = fisheyeGeom.vw || Math.max(1, window.innerWidth);
     const vh = fisheyeGeom.vh || Math.max(1, window.innerHeight);
     const nx = clamp((clientX / vw - 0.5) * 2, -1, 1);
     const ny = clamp((clientY / vh - 0.5) * 2, -1, 1);
-    const radius = Math.min(1, Math.sqrt((nx * nx + ny * ny) / 2));
+    const nx2 = nx * nx;
+    const ny2 = ny * ny;
+    const c = fisheyeGeom.bulge;
     return {
-      clientX: clientX + fisheyeGeom.scale * ((128 + nx * radius * 105) / 255 - 0.5),
-      clientY: clientY + fisheyeGeom.scale * ((128 + ny * radius * 105) / 255 - 0.5),
+      clientX: clientX - (vw / 2) * c * nx * (1 - nx2) * (1 - FISHEYE_EDGE_K * ny2),
+      clientY: clientY - (vh / 2) * c * ny * (1 - ny2) * (1 - FISHEYE_EDGE_K * nx2),
     };
   }
 
