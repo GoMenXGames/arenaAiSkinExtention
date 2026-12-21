@@ -16,16 +16,15 @@
   const FISHEYE_DISP_ID = 'atskin-fisheye-displacement';
   const PROMPT_TEXT = '[ты@терминал]#';
   const PROMPT_PH = 'Напиши сообщение...';
-  const PROMPT_GAP = 8;
+  const PROMPT_GAP = 12;
   const INPUT_SELECTOR = 'textarea, [contenteditable="true"], input[type="text"], input[type="search"], input:not([type])';
   const CONTROL_SELECTOR = 'a[href], button, [role="button"], [role="link"], [role="tab"], [role="option"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="switch"], input, textarea, select, [contenteditable="true"], label[for], summary';
   const BULGE_MODES = ['off', 'mild', 'strong'];
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const XLINK_NS = 'http://www.w3.org/1999/xlink';
   const FISHEYE_DEFAULT = 40;
-  const FISHEYE_MAX_BULGE = 0.38;
-  const FISHEYE_EDGE_K = 0.70;
-  const FISHEYE_NORM_MAX = 2 / (3 * Math.sqrt(3));
+  const FISHEYE_MAX_K = 0.25;
+  const FISHEYE_NORM_MAX = 1 / (2 * Math.sqrt(2));
   const FISHEYE_MAP_SIZE = 512;
 
   let enabled = true;
@@ -352,13 +351,13 @@
     }
   }
 
-  // ---------- реальный radial fisheye (SVG feDisplacementMap без чёрных полос) ----------
-  // Используем edge-pinned выпуклую линзу:
-  //   u(nx, ny) = nx * (1 - c * (1 - nx^2) * (1 - k * ny^2))
-  //   v(nx, ny) = ny * (1 - c * (1 - ny^2) * (1 - k * nx^2))
-  // Центр экрана увеличивает и выгибает картинку наружу (fisheye), а все 4 края
-  // остаются точно на границах viewport (0 чёрных полос и 0 обрезанного текста).
-  // Соотношение сторон vw/vh кодируется в R/G-каналы, т.к. у feDisplacementMap один scale.
+  // ---------- реальный radial fisheye (SVG feDisplacementMap с мягким зумом) ----------
+  // Классическая радиальная формула arenaSandbox, равномерно вписанная в viewport:
+  //   u(nx, ny) = nx * (1 + k * r) / (1 + k) = nx * (1 - c * (1 - r))
+  //   v(nx, ny) = ny * (1 + k * r) / (1 + k) = ny * (1 - c * (1 - r))
+  // где r = min(1, sqrt((nx^2 + ny^2) / 2)), c = k / (1 + k).
+  // Нет эффекта «гармошки» и перераздутого центра (как у полинома 3-й степени),
+  // углы и края остаются заполнены без чёрных полос, сохраняется пропорция текста 1:1.
   function getFisheyeMapUrl(vw, vh) {
     const maxDim = Math.max(vw, vh) || 1;
     const ax = vw / maxDim;
@@ -383,13 +382,12 @@
       for (let y = 0; y < FISHEYE_MAP_SIZE; y++) {
         const ny = (y / denom - 0.5) * 2;
         const ny2 = ny * ny;
-        const fx = 1 - FISHEYE_EDGE_K * ny2;
-        const gyBase = ny * (1 - ny2);
         for (let x = 0; x < FISHEYE_MAP_SIZE; x++) {
           const nx = (x / denom - 0.5) * 2;
-          const nx2 = nx * nx;
-          const du = -(nx * (1 - nx2) * fx) / FISHEYE_NORM_MAX;
-          const dv = -(gyBase * (1 - FISHEYE_EDGE_K * nx2)) / FISHEYE_NORM_MAX;
+          const r = Math.min(1, Math.sqrt((nx * nx + ny2) / 2));
+          const oneMinusR = 1 - r;
+          const du = -(nx * oneMinusR) / FISHEYE_NORM_MAX;
+          const dv = -(ny * oneMinusR) / FISHEYE_NORM_MAX;
           let rVal = Math.round(127.5 + du * ax * 127);
           let gVal = Math.round(127.5 + dv * ay * 127);
           // Крайние пиксели прижимаем на ≤0.5px внутрь, чтобы не было выборки за краем
@@ -501,13 +499,14 @@
     if (mapUrl) applyFisheyeMapHref(feImg, mapUrl);
 
     const bodyRect = document.body.getBoundingClientRect();
-    const bulge = (fisheyeValue / 100) * FISHEYE_MAX_BULGE;
+    const k = (fisheyeValue / 100) * FISHEYE_MAX_K;
+    const bulge = k / (1 + k);
     const maxDim = Math.max(vw, vh);
 
     // Всегда якорим фильтр и карту смещения строго к видимому viewport
     // в координатах border-box body (userSpaceOnUse). Так центр линзы
     // остаётся в центре экрана при любой высоте страницы и любой прокрутке,
-    // а края экрана притянуты точно к границам viewport без чёрных полос.
+    // а равномерный зум 1/(1+k) убирает чёрные полосы без искажения краёв.
     const localX = Math.round(-bodyRect.left * 100) / 100;
     const localY = Math.round(-bodyRect.top * 100) / 100;
     const pxScale = Math.round(bulge * FISHEYE_NORM_MAX * (maxDim / 2) * (255 / 127) * 100) / 100;
@@ -552,12 +551,12 @@
     const vh = fisheyeGeom.vh || Math.max(1, window.innerHeight);
     const nx = clamp((clientX / vw - 0.5) * 2, -1, 1);
     const ny = clamp((clientY / vh - 0.5) * 2, -1, 1);
-    const nx2 = nx * nx;
-    const ny2 = ny * ny;
+    const r = Math.min(1, Math.sqrt((nx * nx + ny * ny) / 2));
+    const oneMinusR = 1 - r;
     const c = fisheyeGeom.bulge;
     return {
-      clientX: clientX - (vw / 2) * c * nx * (1 - nx2) * (1 - FISHEYE_EDGE_K * ny2),
-      clientY: clientY - (vh / 2) * c * ny * (1 - ny2) * (1 - FISHEYE_EDGE_K * nx2),
+      clientX: clientX - (vw / 2) * c * nx * oneMinusR,
+      clientY: clientY - (vh / 2) * c * ny * oneMinusR,
     };
   }
 
