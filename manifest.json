@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Терминал Skin — arena.ai",
-  "version": "0.2.0",
-  "description": "Ретро-терминальный скин для arena.ai: зелёный фосфор, Courier New, эффект пузатого CRT-экрана с изогнутыми скан-линиями, промпт [ты@терминал]# строго внутри полей ввода.",
+  "version": "0.3.0",
+  "description": "Ретро-терминальный скин для arena.ai в стиле arenaSandbox: зелёный фосфор, Courier New, настраиваемый fisheye-фильтр (SVG displacement) с пересчётом кликов, пузатая CRT-рамка и промпт [ты@терминал]# внутри полей ввода.",
   "permissions": ["storage"],
   "content_scripts": [
     {

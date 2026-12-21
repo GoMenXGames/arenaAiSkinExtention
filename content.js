@@ -1,23 +1,39 @@
 /* Терминал Skin — content script для arena.ai
-   Включает/выключает скин, рисует CRT-оверлей с эффектом пузатого
-   экрана, находит поля ввода и привязывает промпт [ты@терминал]#
-   строго внутрь границ самого поля ввода. */
+   Включает/выключает скин, применяет настраиваемый fisheye-фильтр
+   (SVG feDisplacementMap из arenaSandbox с пересчётом координат кликов),
+   рисует CRT-оверлей с эффектом пузатого экрана и привязывает
+   промпт [ты@терминал]# строго внутрь границ самого поля ввода. */
 (() => {
   const ROOT_CLASS = 'atskin-on';
   const BULGE_ATTR = 'data-atskin-bulge';
+  const FISHEYE_READY_CLASS = 'atskin-fisheye-ready';
   const CRT_ID = 'atskin-crt';
   const CRT_SVG_ID = 'atskin-crt-svg';
   const CRT_GLASS_ID = 'atskin-crt-glass';
+  const FISHEYE_SVG_ID = 'atskin-fisheye-svg';
+  const FISHEYE_FILTER_ID = 'atskin-fisheye-filter';
+  const FISHEYE_MAP_ID = 'atskin-fisheye-map';
+  const FISHEYE_DISP_ID = 'atskin-fisheye-displacement';
   const PROMPT_TEXT = '[ты@терминал]#';
   const PROMPT_PH = 'Напиши сообщение...';
   const PROMPT_GAP = 8;
   const INPUT_SELECTOR = 'textarea, [contenteditable="true"], input[type="text"], input[type="search"], input:not([type])';
+  const CONTROL_SELECTOR = 'a[href], button, [role="button"], [role="link"], [role="tab"], [role="option"], [role="menuitem"], [role="checkbox"], [role="radio"], [role="switch"], input, textarea, select, [contenteditable="true"], label[for], summary';
   const BULGE_MODES = ['off', 'mild', 'strong'];
   const SVG_NS = 'http://www.w3.org/2000/svg';
+  const XLINK_NS = 'http://www.w3.org/1999/xlink';
+  const FISHEYE_DEFAULT = 40;
+  const FISHEYE_MAX_SCALE = 0.45;
+  const FISHEYE_MAP_SIZE = 512;
 
   let enabled = true;
   let bulgeMode = 'mild';
+  let fisheyeValue = FISHEYE_DEFAULT;
+  let fisheyeLastNonZero = FISHEYE_DEFAULT;
   let cachedPromptWidth = 0;
+  let fisheyeMapUrl = '';
+  let fisheyeMapFailed = false;
+  let fisheyeGeom = { mode: 'obb', scale: 0, vw: 0, vh: 0 };
 
   const trackedInputs = new Set();
   const inputToHost = new Map();
@@ -28,8 +44,28 @@
     return BULGE_MODES.includes(val) ? val : 'mild';
   }
 
+  function normalizeFisheye(val) {
+    const n = Number(val);
+    if (!Number.isFinite(n)) return FISHEYE_DEFAULT;
+    return Math.max(0, Math.min(100, Math.round(n)));
+  }
+
   function fmt(n) {
     return (Math.round(n * 100) / 100).toString();
+  }
+
+  function clamp(v, lo, hi) {
+    return Math.max(lo, Math.min(hi, v));
+  }
+
+  function svgEl(tag, attrs) {
+    const node = document.createElementNS(SVG_NS, tag);
+    if (attrs) {
+      for (const [k, v] of Object.entries(attrs)) {
+        node.setAttribute(k, String(v));
+      }
+    }
+    return node;
   }
 
   function measurePromptWidth() {
@@ -312,17 +348,353 @@
     }
   }
 
-  // ---------- CRT-оверлей и пузатый экран (SVG) ----------
-  function svgEl(tag, attrs) {
-    const node = document.createElementNS(SVG_NS, tag);
-    if (attrs) {
-      for (const [k, v] of Object.entries(attrs)) {
-        node.setAttribute(k, String(v));
+  // ---------- реальный radial fisheye (SVG feDisplacementMap из arenaSandbox) ----------
+  function getFisheyeMapUrl() {
+    if (fisheyeMapUrl) return fisheyeMapUrl;
+    if (fisheyeMapFailed) return '';
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = FISHEYE_MAP_SIZE;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        fisheyeMapFailed = true;
+        return '';
       }
+      const img = ctx.createImageData(FISHEYE_MAP_SIZE, FISHEYE_MAP_SIZE);
+      const data = img.data;
+      const denom = FISHEYE_MAP_SIZE - 1;
+      for (let y = 0; y < FISHEYE_MAP_SIZE; y++) {
+        const ny = (y / denom - 0.5) * 2;
+        for (let x = 0; x < FISHEYE_MAP_SIZE; x++) {
+          const nx = (x / denom - 0.5) * 2;
+          const radius = Math.min(1, Math.sqrt((nx * nx + ny * ny) / 2));
+          const offset = (y * FISHEYE_MAP_SIZE + x) * 4;
+          data[offset] = 128 + nx * radius * 105;
+          data[offset + 1] = 128 + ny * radius * 105;
+          data[offset + 2] = 128;
+          data[offset + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      fisheyeMapUrl = canvas.toDataURL();
+      return fisheyeMapUrl;
+    } catch {
+      fisheyeMapFailed = true;
+      return '';
     }
-    return node;
   }
 
+  function ensureFisheyeFilter() {
+    if (!enabled || fisheyeValue <= 0) {
+      document.documentElement.classList.remove(FISHEYE_READY_CLASS);
+      const existing = document.getElementById(FISHEYE_SVG_ID);
+      if (existing) existing.remove();
+      fisheyeGeom = { mode: 'obb', scale: 0, vw: 0, vh: 0 };
+      return;
+    }
+
+    const mapUrl = getFisheyeMapUrl();
+    if (!mapUrl) {
+      document.documentElement.classList.remove(FISHEYE_READY_CLASS);
+      return;
+    }
+
+    let svg = document.getElementById(FISHEYE_SVG_ID);
+    if (!svg) {
+      svg = svgEl('svg', {
+        id: FISHEYE_SVG_ID,
+        'aria-hidden': 'true',
+        focusable: 'false',
+        width: '0',
+        height: '0',
+      });
+      const filter = svgEl('filter', {
+        id: FISHEYE_FILTER_ID,
+        x: '0',
+        y: '0',
+        width: '100%',
+        height: '100%',
+        primitiveUnits: 'objectBoundingBox',
+        'color-interpolation-filters': 'sRGB',
+      });
+      const feImg = svgEl('feImage', {
+        id: FISHEYE_MAP_ID,
+        x: '0',
+        y: '0',
+        width: '1',
+        height: '1',
+        preserveAspectRatio: 'none',
+        result: 'map',
+      });
+      feImg.setAttribute('href', mapUrl);
+      if (feImg.setAttributeNS) {
+        feImg.setAttributeNS(XLINK_NS, 'href', mapUrl);
+      }
+      const disp = svgEl('feDisplacementMap', {
+        id: FISHEYE_DISP_ID,
+        in: 'SourceGraphic',
+        in2: 'map',
+        scale: '0',
+        xChannelSelector: 'R',
+        yChannelSelector: 'G',
+      });
+      filter.appendChild(feImg);
+      filter.appendChild(disp);
+      svg.appendChild(filter);
+      document.documentElement.appendChild(svg);
+    }
+
+    updateFisheyeGeometry();
+    document.documentElement.classList.add(FISHEYE_READY_CLASS);
+  }
+
+  function updateFisheyeGeometry() {
+    if (!enabled || fisheyeValue <= 0 || !document.body) return;
+    const filter = document.getElementById(FISHEYE_FILTER_ID);
+    const feImg = document.getElementById(FISHEYE_MAP_ID);
+    const disp = document.getElementById(FISHEYE_DISP_ID);
+    if (!filter || !feImg || !disp) return;
+
+    const vw = Math.max(100, Math.round(document.documentElement.clientWidth || window.innerWidth));
+    const vh = Math.max(100, Math.round(document.documentElement.clientHeight || window.innerHeight));
+    const bodyRect = document.body.getBoundingClientRect();
+    const normScale = (fisheyeValue / 100) * FISHEYE_MAX_SCALE;
+
+    // Если body помещается во вьюпорт (как чат-оболочка arena.ai / arenaSandbox),
+    // используем objectBoundingBox 1-в-1 с arenaSandbox. На длинных скролл-страницах
+    // переходим в userSpaceOnUse, чтобы линза оставалась по центру видимого экрана.
+    const isViewportBody = bodyRect.width > 0 && bodyRect.height > 0 && bodyRect.height <= vh * 1.15 && Math.abs(bodyRect.top) < 8;
+    if (isViewportBody) {
+      filter.setAttribute('filterUnits', 'objectBoundingBox');
+      filter.setAttribute('primitiveUnits', 'objectBoundingBox');
+      filter.setAttribute('x', '0');
+      filter.setAttribute('y', '0');
+      filter.setAttribute('width', '100%');
+      filter.setAttribute('height', '100%');
+      feImg.setAttribute('x', '0');
+      feImg.setAttribute('y', '0');
+      feImg.setAttribute('width', '1');
+      feImg.setAttribute('height', '1');
+      disp.setAttribute('scale', normScale.toFixed(4));
+      fisheyeGeom = { mode: 'obb', scale: normScale, vw, vh };
+    } else {
+      const localX = Math.round(-bodyRect.left);
+      const localY = Math.round(-bodyRect.top);
+      const pxScale = normScale * vh;
+      filter.setAttribute('filterUnits', 'userSpaceOnUse');
+      filter.setAttribute('primitiveUnits', 'userSpaceOnUse');
+      filter.setAttribute('x', String(localX));
+      filter.setAttribute('y', String(localY));
+      filter.setAttribute('width', String(vw));
+      filter.setAttribute('height', String(vh));
+      feImg.setAttribute('x', String(localX));
+      feImg.setAttribute('y', String(localY));
+      feImg.setAttribute('width', String(vw));
+      feImg.setAttribute('height', String(vh));
+      disp.setAttribute('scale', pxScale.toFixed(2));
+      fisheyeGeom = { mode: 'user', scale: pxScale, vw, vh };
+    }
+  }
+
+  // Пересчёт видимой точки указателя в неискажённые координаты DOM.
+  // SVG-фильтр сдвигает только пиксели, поэтому без этого пересчёта клики у краёв промахиваются.
+  function sourcePoint(clientX, clientY) {
+    if (!document.body || fisheyeValue <= 0 || fisheyeGeom.scale <= 0) {
+      return { clientX, clientY };
+    }
+    if (fisheyeGeom.mode === 'obb') {
+      const rect = document.body.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return { clientX, clientY };
+      const nx = clamp(((clientX - rect.left) / rect.width - 0.5) * 2, -1, 1);
+      const ny = clamp(((clientY - rect.top) / rect.height - 0.5) * 2, -1, 1);
+      const radius = Math.min(1, Math.sqrt((nx * nx + ny * ny) / 2));
+      return {
+        clientX: clientX + fisheyeGeom.scale * rect.width * ((128 + nx * radius * 105) / 255 - 0.5),
+        clientY: clientY + fisheyeGeom.scale * rect.height * ((128 + ny * radius * 105) / 255 - 0.5),
+      };
+    }
+    const vw = fisheyeGeom.vw || Math.max(1, window.innerWidth);
+    const vh = fisheyeGeom.vh || Math.max(1, window.innerHeight);
+    const nx = clamp((clientX / vw - 0.5) * 2, -1, 1);
+    const ny = clamp((clientY / vh - 0.5) * 2, -1, 1);
+    const radius = Math.min(1, Math.sqrt((nx * nx + ny * ny) / 2));
+    return {
+      clientX: clientX + fisheyeGeom.scale * ((128 + nx * radius * 105) / 255 - 0.5),
+      clientY: clientY + fisheyeGeom.scale * ((128 + ny * radius * 105) / 255 - 0.5),
+    };
+  }
+
+  function closestControl(el) {
+    if (!el || !el.closest) return null;
+    let control = el.closest(CONTROL_SELECTOR);
+    if (control && control.tagName === 'LABEL' && control.htmlFor) {
+      const target = document.getElementById(control.htmlFor);
+      if (target) control = target;
+    }
+    if (!control) return null;
+    if (control.disabled || control.getAttribute('aria-disabled') === 'true') return null;
+    return control;
+  }
+
+  function controlAt(point) {
+    if (!document.elementFromPoint) return null;
+    const el = document.elementFromPoint(point.clientX, point.clientY);
+    if (!el || !document.body || !document.body.contains(el)) return null;
+    return closestControl(el);
+  }
+
+  function isTextControl(el) {
+    if (!el) return false;
+    if (el.tagName === 'TEXTAREA' || el.isContentEditable) return true;
+    if (el.tagName === 'INPUT') {
+      const t = (el.getAttribute('type') || 'text').toLowerCase();
+      return ['text', 'search', 'email', 'url', 'tel', 'password', 'number'].includes(t);
+    }
+    return false;
+  }
+
+  function adjustRange(control, point) {
+    const rect = control.getBoundingClientRect();
+    const inset = Math.min(rect.height / 2, rect.width / 2);
+    const fraction = clamp((point.clientX - rect.left - inset) / Math.max(1, rect.width - 2 * inset), 0, 1);
+    const min = Number(control.min || 0);
+    const max = Number(control.max || 100);
+    const step = Number(control.step) || 1;
+    control.value = String(min + Math.round((fraction * (max - min)) / step) * step);
+    control.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+
+  function placeCaret(control, point) {
+    if (control.tagName === 'TEXTAREA') {
+      const caret = document.caretPositionFromPoint?.(point.clientX, point.clientY);
+      if (caret && caret.offsetNode === control && control.setSelectionRange) {
+        control.setSelectionRange(caret.offset, caret.offset);
+      }
+      return;
+    }
+    if (control.isContentEditable && window.getSelection) {
+      const sel = window.getSelection();
+      if (!sel) return;
+      const pos = document.caretPositionFromPoint?.(point.clientX, point.clientY);
+      if (pos && pos.offsetNode && control.contains(pos.offsetNode)) {
+        const range = document.createRange();
+        range.setStart(pos.offsetNode, pos.offset);
+        range.collapse(true);
+        sel.removeAllRanges();
+        sel.addRange(range);
+      } else if (document.caretRangeFromPoint) {
+        const range = document.caretRangeFromPoint(point.clientX, point.clientY);
+        if (range && control.contains(range.startContainer)) {
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      }
+    }
+  }
+
+  function dispatchSyntheticPointer(type, target, point, pointerId) {
+    try {
+      if (typeof PointerEvent === 'function' && (type === 'pointerdown' || type === 'pointerup')) {
+        target.dispatchEvent(new PointerEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          clientX: point.clientX,
+          clientY: point.clientY,
+          button: 0,
+          pointerId,
+          pointerType: 'mouse',
+        }));
+        return;
+      }
+      target.dispatchEvent(new MouseEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        clientX: point.clientX,
+        clientY: point.clientY,
+        button: 0,
+      }));
+    } catch {
+      // старые окружения без конструктора PointerEvent
+    }
+  }
+
+  let activePointer = null;
+  let suppressClickUntil = 0;
+
+  document.addEventListener('pointerdown', event => {
+    if (!enabled || fisheyeValue <= 0 || !event.isTrusted || event.button !== 0) return;
+    if (!document.documentElement.classList.contains(FISHEYE_READY_CLASS)) return;
+
+    const vw = document.documentElement.clientWidth || window.innerWidth;
+    const vh = document.documentElement.clientHeight || window.innerHeight;
+    if (event.clientX < 0 || event.clientY < 0 || event.clientX >= vw || event.clientY >= vh) return;
+
+    const point = sourcePoint(event.clientX, event.clientY);
+    if (Math.hypot(point.clientX - event.clientX, point.clientY - event.clientY) < 2) return;
+
+    const control = controlAt(point);
+    const originalControl = closestControl(event.target);
+    if (!control && !originalControl) return;
+
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    suppressClickUntil = performance.now() + 1000;
+    if (!control) return;
+
+    activePointer = { control, pointerId: event.pointerId };
+    try {
+      document.documentElement.setPointerCapture?.(event.pointerId);
+    } catch {
+      // игнорируем, если захват указателя недоступен
+    }
+    control.focus?.({ preventScroll: true });
+
+    if (control.type === 'range') {
+      adjustRange(control, point);
+    } else if (isTextControl(control)) {
+      placeCaret(control, point);
+    } else {
+      dispatchSyntheticPointer('pointerdown', control, point, event.pointerId);
+      dispatchSyntheticPointer('mousedown', control, point, event.pointerId);
+    }
+  }, true);
+
+  document.addEventListener('pointermove', event => {
+    if (!activePointer || event.pointerId !== activePointer.pointerId) return;
+    if (activePointer.control.type === 'range') {
+      adjustRange(activePointer.control, sourcePoint(event.clientX, event.clientY));
+      event.preventDefault();
+    }
+  }, true);
+
+  document.addEventListener('pointerup', event => {
+    if (!activePointer || event.pointerId !== activePointer.pointerId) return;
+    const { control, pointerId } = activePointer;
+    activePointer = null;
+    const point = sourcePoint(event.clientX, event.clientY);
+    if (control.type === 'range') {
+      control.dispatchEvent(new Event('change', { bubbles: true }));
+    } else if (!isTextControl(control)) {
+      dispatchSyntheticPointer('pointerup', control, point, pointerId);
+      dispatchSyntheticPointer('mouseup', control, point, pointerId);
+      if (controlAt(point) === control) control.click();
+    }
+    event.preventDefault();
+  }, true);
+
+  document.addEventListener('pointercancel', () => {
+    activePointer = null;
+  }, true);
+
+  document.addEventListener('click', event => {
+    if (event.isTrusted && event.detail !== 0 && performance.now() < suppressClickUntil) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      suppressClickUntil = 0;
+    }
+  }, true);
+
+  // ---------- CRT-оверлей и пузатый экран (SVG) ----------
   function buildTubePath(w, h, mode) {
     const strong = mode === 'strong';
     const minSide = Math.min(w, h);
@@ -342,7 +714,6 @@
     const safeR = Math.min(cornerR, cx - inset - 4, cy - inset - 4);
     const r = Math.max(4, safeR);
 
-    // Координаты концов четырёх выпуклых параболических граней
     const xL = inset + r;
     const xR = w - (inset + r);
     const yT = inset + r;
@@ -351,19 +722,16 @@
     const u = cx > 0 ? (xR - cx) / cx : 0;
     const v = cy > 0 ? (cy - yT) / cy : 0;
 
-    // Точные точки стыка граней с углами (C1-гладкость с кубическим Безье)
     const topEndY = pad + bow * u * u;
     const botEndY = h - pad - bow * u * u;
     const rightEndX = w - pad - bow * v * v;
     const leftEndX = pad + bow * v * v;
 
-    // Контрольные точки параболических граней (середина точно на расстоянии pad от края)
     const topCtrlY = pad - bow * u * u;
     const botCtrlY = h - pad + bow * u * u;
     const rightCtrlX = w - pad + bow * v * v;
     const leftCtrlX = pad - bow * v * v;
 
-    // Единичные касательные к параболам на углах для плавного перехода
     const k = 0.55228475 * r;
     const dTopX = xR - cx;
     const dTopY = topEndY - topCtrlY;
@@ -377,7 +745,6 @@
     const sxSide = dSideX / lSide;
     const sySide = dSideY / lSide;
 
-    // По часовой стрелке: верх -> ПВ угол -> право -> ПН угол -> низ -> ЛН угол -> лево -> ЛВ угол
     return [
       `M ${fmt(xL)} ${fmt(topEndY)}`,
       `Q ${fmt(cx)} ${fmt(topCtrlY)} ${fmt(xR)} ${fmt(topEndY)}`,
@@ -543,6 +910,7 @@
   function apply() {
     document.documentElement.classList.toggle(ROOT_CLASS, enabled);
     document.documentElement.setAttribute(BULGE_ATTR, bulgeMode);
+    ensureFisheyeFilter();
     ensureCrt();
     if (enabled) {
       scanInputs(document);
@@ -552,7 +920,7 @@
     }
   }
 
-  // ---------- наблюдатели (Resize + Mutation + Focus) ----------
+  // ---------- наблюдатели (Resize + Scroll + Mutation + Focus) ----------
   let promptRaf = false;
   function schedulePromptUpdate() {
     if (promptRaf) return;
@@ -570,8 +938,20 @@
     requestAnimationFrame(() => {
       resizeRaf = false;
       if (!enabled) return;
+      updateFisheyeGeometry();
       renderCrtSvg();
       updateAllPrompts();
+    });
+  }
+
+  let scrollRaf = false;
+  function scheduleScroll() {
+    if (scrollRaf || !enabled || fisheyeValue <= 0 || fisheyeGeom.mode !== 'user') return;
+    scrollRaf = true;
+    requestAnimationFrame(() => {
+      scrollRaf = false;
+      if (!enabled || fisheyeValue <= 0) return;
+      updateFisheyeGeometry();
     });
   }
 
@@ -608,6 +988,7 @@
   });
 
   window.addEventListener('resize', scheduleResize, { passive: true });
+  window.addEventListener('scroll', scheduleScroll, { passive: true });
   document.addEventListener('focusin', e => {
     if (!enabled) return;
     const t = e.target;
@@ -630,6 +1011,17 @@
     apply();
   }
 
+  function toggleFisheye() {
+    if (fisheyeValue > 0) {
+      fisheyeLastNonZero = fisheyeValue;
+      fisheyeValue = 0;
+    } else {
+      fisheyeValue = fisheyeLastNonZero > 0 ? fisheyeLastNonZero : FISHEYE_DEFAULT;
+    }
+    chrome.storage.local.set({ atskinFisheye: fisheyeValue });
+    apply();
+  }
+
   document.addEventListener('keydown', e => {
     if (!e.altKey || !e.shiftKey) return;
     if (e.key === 'S' || e.key === 'Ы' || e.key === 's' || e.key === 'ы') {
@@ -638,12 +1030,17 @@
     } else if (e.key === 'B' || e.key === 'И' || e.key === 'b' || e.key === 'и') {
       e.preventDefault();
       cycleBulge();
+    } else if (e.key === 'F' || e.key === 'А' || e.key === 'f' || e.key === 'а') {
+      e.preventDefault();
+      toggleFisheye();
     }
   });
 
-  chrome.storage.local.get({ atskinEnabled: true, atskinBulge: 'mild' }, vals => {
+  chrome.storage.local.get({ atskinEnabled: true, atskinBulge: 'mild', atskinFisheye: FISHEYE_DEFAULT }, vals => {
     enabled = Boolean(vals.atskinEnabled);
     bulgeMode = normalizeBulge(vals.atskinBulge);
+    fisheyeValue = normalizeFisheye(vals.atskinFisheye);
+    if (fisheyeValue > 0) fisheyeLastNonZero = fisheyeValue;
     apply();
     if (document.body) {
       observer.observe(document.body, { childList: true, subtree: true });
@@ -659,6 +1056,11 @@
     }
     if (changes.atskinBulge) {
       bulgeMode = normalizeBulge(changes.atskinBulge.newValue);
+      changed = true;
+    }
+    if (changes.atskinFisheye) {
+      fisheyeValue = normalizeFisheye(changes.atskinFisheye.newValue);
+      if (fisheyeValue > 0) fisheyeLastNonZero = fisheyeValue;
       changed = true;
     }
     if (changed) apply();

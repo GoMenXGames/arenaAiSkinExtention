@@ -5,7 +5,7 @@
   <style>
     * { box-sizing: border-box; }
     body {
-      width: 276px;
+      width: 280px;
       margin: 0;
       padding: 14px;
       background: #070a09;
@@ -20,9 +20,49 @@
     @keyframes blink { 50% { opacity: .4; } }
     .sub { color: #536456; font-size: 11px; margin-bottom: 12px; }
     .row { display: flex; align-items: center; justify-content: space-between; border: 1px solid #3a4639; background: #101613; padding: 10px 12px; margin-bottom: 8px; }
-    .panel { border: 1px solid #3a4639; background: #101613; padding: 10px 12px; transition: opacity .15s ease; }
+    .panel { border: 1px solid #3a4639; background: #101613; padding: 10px 12px; margin-bottom: 8px; transition: opacity .15s ease; }
+    .panel:last-of-type { margin-bottom: 0; }
     .panel.dim { opacity: .5; }
     .panel-title { color: #a0b39e; font-size: 12px; margin-bottom: 8px; }
+    .fisheye-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .fisheye-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+    .fisheye-meta { display: flex; align-items: center; gap: 8px; color: #819685; font-size: 11px; letter-spacing: .04em; }
+    .fisheye-meta output { min-width: 3ch; color: #c7d2c1; }
+    .fisheye-quick { display: flex; gap: 4px; margin-top: 2px; }
+    .fisheye-quick button { font-size: 10px; padding: 3px 6px; }
+    .fisheye-dial {
+      position: relative;
+      width: 42px;
+      height: 42px;
+      flex: none;
+      padding: 0;
+      border: 1px solid #708579;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 28%, #45584b, #202c25 55%, #101914);
+      box-shadow: inset 0 1px 2px rgba(163, 182, 164, .34), 0 2px 5px rgba(0, 0, 0, .6);
+      touch-action: none;
+      cursor: grab;
+    }
+    .fisheye-dial:hover { border-color: #94ad97; }
+    .fisheye-dial:active { cursor: grabbing; }
+    .fisheye-dial .dial-mark {
+      position: absolute;
+      inset: 4px;
+      transform: rotate(var(--dial-angle, -27deg));
+      pointer-events: none;
+    }
+    .fisheye-dial .dial-mark::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 50%;
+      width: 2px;
+      height: 8px;
+      transform: translateX(-50%);
+      background: #c0dac3;
+      box-shadow: 0 0 5px #b0d0b0;
+    }
+    .fisheye-dial:focus-visible { outline: 1px solid #c0dac3; outline-offset: 3px; }
     .seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
     .state { color: #a0b39e; }
     button {
@@ -37,7 +77,8 @@
     }
     button:hover { border-color: #94ad97; color: #c5d5c2; }
     .seg button { font-size: 11px; padding: 6px 4px; text-align: center; }
-    .seg button.active {
+    .seg button.active,
+    .fisheye-quick button.active {
       border-color: #94ad97;
       background: #1a241e;
       color: #c7d2c1;
@@ -48,14 +89,32 @@
 </head>
 <body>
   <div class="logo"><span class="dot" id="dot"></span> ТЕРМИНАЛ :: SKIN</div>
-  <div class="sub">АРХИВ ЛИЧНЫХ РАЗГОВОРОВ · скин для arena.ai · v0.2.0</div>
+  <div class="sub">АРХИВ ЛИЧНЫХ РАЗГОВОРОВ · скин для arena.ai · v0.3.0</div>
   <div class="row">
     <span class="state" id="state">скин: вкл</span>
     <button id="toggle">ВЫКЛЮЧИТЬ</button>
   </div>
+  <div class="panel" id="fisheye-panel">
+    <div class="fisheye-row">
+      <div class="fisheye-info">
+        <div class="fisheye-meta">
+          <span id="fisheye-label">ИСКРИВЛЕНИЕ</span>
+          <output id="fisheye-value">40%</output>
+        </div>
+        <div class="fisheye-quick">
+          <button type="button" data-fisheye="0">0%</button>
+          <button type="button" data-fisheye="40">40%</button>
+          <button type="button" data-fisheye="75">75%</button>
+        </div>
+      </div>
+      <button id="fisheye-dial" class="fisheye-dial" type="button" role="slider" aria-labelledby="fisheye-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="40" aria-valuetext="40%" title="Повернуть регулятор искажения fisheye">
+        <span class="dial-mark"></span>
+      </button>
+    </div>
+  </div>
   <div class="panel" id="bulge-panel">
-    <div class="panel-title" id="bulge-label">пузатый экран: лёгкий</div>
-    <div class="seg" role="group" aria-label="Эффект пузатого экрана">
+    <div class="panel-title" id="bulge-label">рамка CRT: лёгкий</div>
+    <div class="seg" role="group" aria-label="Эффект рамки CRT">
       <button type="button" data-bulge="off">ВЫКЛ</button>
       <button type="button" data-bulge="mild">ЛЁГКИЙ</button>
       <button type="button" data-bulge="strong">СИЛЬНЫЙ</button>
@@ -63,7 +122,8 @@
   </div>
   <div class="hint">
     Скин: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd><br>
-    Пузатый экран: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>
+    Fisheye: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd><br>
+    Рамка CRT: <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>B</kbd>
   </div>
   <script src="popup.js"></script>
 </body>

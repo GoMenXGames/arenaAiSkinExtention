@@ -2,12 +2,14 @@
    Терминал-скин для arena.ai
    Палитра и эффекты — из твоего терминала (arenaSandbox/style.css):
    зелёный фосфор, Courier New, скан-линии, свечение текста,
-   плюс эффект пузатого CRT-экрана (выкл / лёгкий / сильный).
+   эффект пузатого CRT-экрана (выкл / лёгкий / сильный) и
+   реальное радиальное искажение fisheye из arenaSandbox.
    Все правила скоупятся под html.atskin-on (popup / Alt+Shift+S).
    ============================================================ */
 
 html.atskin-on {
   color-scheme: dark;
+  background: #060908 !important;
   --t-bg: #070a09;
   --t-panel: #101613;
   --t-ink: #aeb8a7;
@@ -31,6 +33,23 @@ html.atskin-on body {
 
 html.atskin-on[data-atskin-bulge="strong"] body {
   text-shadow: 0 0 7px rgba(181, 228, 174, .32);
+}
+
+/* --- Реальное радиальное искажение fisheye (как в arenaSandbox) --- */
+html.atskin-on.atskin-fisheye-ready body {
+  filter: url(#atskin-fisheye-filter);
+  text-shadow: 0 0 3px rgba(181, 228, 174, .22);
+}
+
+#atskin-fisheye-svg {
+  position: fixed;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+html:not(.atskin-on) #atskin-fisheye-svg {
+  display: none;
 }
 
 /* --- Моноширинный шрифт (иконки-шрифты щадим) --- */
@@ -186,8 +205,7 @@ html.atskin-on .atskin-prompted {
              блик выпуклого стекла и сферическое затемнение
    - strong: глубокая CRT-линза с усиленной кривизной,
              тенью кинескопа, бликом и лёгкой кромкой RGB
-   Все слои имеют pointer-events: none — клики и текст
-   остаются абсолютно точными и чёткими.
+   Все слои имеют pointer-events: none.
    ============================================================ */
 #atskin-crt {
   position: fixed;
